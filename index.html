@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WSE Smart Coach</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --accent: #38bdf8;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 20px;
+      line-height: 1.6;
+    }
+    .container { max-width: 900px; margin: auto; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 20px; flex-wrap: wrap; gap: 10px;
+    }
+    .badge { background: rgba(56,189,248,0.15); color: var(--accent); padding: 4px 12px; border-radius: 20px; font-size: 0.85rem; }
+    .card {
+      background: var(--card); border-radius: 14px; padding: 20px;
+      margin-bottom: 20px; border: 1px solid rgba(255,255,255,0.08);
+    }
+    .drop-zone {
+      border: 2px dashed var(--accent); border-radius: 12px; padding: 30px;
+      text-align: center; cursor: pointer; transition: 0.2s;
+      background: rgba(56,189,248,0.04);
+    }
+    .drop-zone:hover { background: rgba(56,189,248,0.1); }
+    .controls { display: flex; gap: 10px; margin-top: 15px; flex-wrap: wrap; align-items: center; }
+    input[type="text"] {
+      background: #0f172a; border: 1px solid #334155; color: var(--text);
+      padding: 10px 14px; border-radius: 8px; flex: 1; min-width: 180px;
+    }
+    button {
+      background: var(--accent); color: #0f172a; border: none; padding: 10px 18px;
+      border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.2s;
+    }
+    button:hover { opacity: 0.9; }
+    button.secondary { background: #334155; color: var(--text); }
+    button.warning { background: var(--warning); color: #0f172a; }
+    #preview { max-width: 100%; max-height: 240px; border-radius: 8px; margin-top: 12px; display: none; }
+    .hidden { display: none; }
+    .box-hint { background: rgba(245,158,11,0.12); border-right: 4px solid var(--warning); padding: 12px; border-radius: 8px; margin: 12px 0; }
+    .box-answer { background: rgba(34,197,94,0.12); border-right: 4px solid var(--success); padding: 14px; border-radius: 8px; margin: 12px 0; }
+    .ltr { direction: ltr; text-align: left; font-family: monospace; background: #0f172a; padding: 10px; border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 10px; border-bottom: 1px solid #334155; text-align: right; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h2 style="margin:0;">WSE Smart Coach</h2>
+      <span style="color:var(--muted); font-size:0.9rem;">التقط لقطة شاشة للسؤال واضغط <b>Ctrl + V</b> مباشرة في أي مكان</span>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <a href="/api/export"><button class="secondary">تصدير Excel (CSV)</button></a>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+      <div>📸 <b>الصق لقطة الشاشة هنا (Ctrl+V)</b> أو اضغط لاختيار صورة</div>
+      <input type="file" id="fileInput" accept="image/*" class="hidden" />
+      <img id="preview" alt="Preview" />
+    </div>
+
+    <div class="controls">
+      <input type="text" id="unitInput" placeholder="اسم الوحدة (مثال: Level 4 - Unit 14)" />
+      <label style="display:flex; align-items:center; gap:6px; font-size:0.9rem;">
+        <input type="checkbox" id="mistakeCheck" /> أخطأت فيه (احفظه للمراجعة)
+      </label>
+      <button id="analyzeBtn" onclick="analyzeImage()">حلّل السؤال الآن</button>
+    </div>
+    <div id="statusMsg" style="margin-top:10px; color:var(--accent);"></div>
+  </div>
+
+  <div id="resultCard" class="card hidden">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <span class="badge" id="skillBadge">Grammar</span>
+      <button class="warning" onclick="toggleAnswer()">إظهار / إخفاء الحل الكامل</button>
+    </div>
+
+    <h4>السؤال المستخرج:</h4>
+    <div class="ltr" id="extractedQ"></div>
+
+    <div class="box-hint">
+      <b>💡 تلميح قبل الحل:</b>
+      <p id="hintText" style="margin:6px 0 0;"></p>
+    </div>
+
+    <div id="fullSolution" class="hidden">
+      <div class="box-answer">
+        <b>✅ الإجابة الصحيحة:</b> <span id="correctOpt" style="font-size:1.1rem;"></span>
+        <p id="whyCorrect" style="margin:8px 0 0;"></p>
+      </div>
+
+      <h4>❌ لماذا باقي الخيارات غير مناسبة؟</h4>
+      <ul id="wrongList"></ul>
+
+      <h4>🎯 جملة تدريب إضافية على نفس القاعدة:</h4>
+      <div class="ltr" id="practiceEx"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <h3 style="margin:0;">سجل الدروس والأخطاء</h3>
+      <button class="secondary" onclick="loadLogs(true)">عرض الأخطاء فقط</button>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>الوحدة</th>
+          <th>المهارة</th>
+          <th>السؤال</th>
+          <th>الحل</th>
+          <th>حالة</th>
+        </tr>
+      </thead>
+      <tbody id="logsBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  let selectedFile = null;
+
+  window.addEventListener("paste", (e) => {
+    const items = e.clipboardData.items;
+    for (const item of items) {
+      if (item.type.startsWith("image/")) {
+        selectedFile = item.getAsFile();
+        showPreview(selectedFile);
+        analyzeImage();
+      }
+    }
+  });
+
+  document.getElementById("fileInput").addEventListener("change", (e) => {
+    if (e.target.files[0]) {
+      selectedFile = e.target.files[0];
+      showPreview(selectedFile);
+    }
+  });
+
+  function showPreview(file) {
+    const preview = document.getElementById("preview");
+    preview.src = URL.createObjectURL(file);
+    preview.style.display = "inline-block";
+  }
+
+  async function analyzeImage() {
+    if (!selectedFile) return alert("الصق أو اختر صورة السؤال أولاً.");
+    const status = document.getElementById("statusMsg");
+    status.textContent = "⏳ جاري تحليل الصورة واستخراج القاعدة...";
+
+    const formData = new FormData();
+    formData.append("image", selectedFile);
+    formData.append("unit_label", document.getElementById("unitInput").value);
+    formData.append("save_as_mistake", document.getElementById("mistakeCheck").checked);
+
+    try {
+      const res = await fetch("/api/analyze", { method: "POST", body: formData });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "فشل التحليل");
+
+      document.getElementById("skillBadge").textContent = data.skill_category;
+      document.getElementById("extractedQ").textContent = data.extracted_question;
+      document.getElementById("hintText").textContent = data.hint_ar;
+      document.getElementById("correctOpt").textContent = data.correct_option;
+      document.getElementById("whyCorrect").textContent = data.why_correct_ar;
+      document.getElementById("practiceEx").textContent = data.practice_example_en;
+
+      const ul = document.getElementById("wrongList");
+      ul.innerHTML = "";
+      data.why_others_wrong_ar.forEach(item => {
+        const li = document.createElement("li");
+        li.textContent = item;
+        ul.appendChild(li);
+      });
+
+      document.getElementById("fullSolution").classList.add("hidden");
+      document.getElementById("resultCard").classList.remove("hidden");
+      status.textContent = "✅ تم التحليل! اقرأ التلميح أولاً ثم اضغط إظهار الحل.";
+      loadLogs(false);
+    } catch (err) {
+      status.textContent = "❌ " + err.message;
+    }
+  }
+
+  function toggleAnswer() {
+    document.getElementById("fullSolution").classList.toggle("hidden");
+  }
+
+  async function loadLogs(mistakesOnly = false) {
+    const res = await fetch(`/api/logs?mistakes_only=${mistakesOnly}`);
+    const logs = await res.json();
+    const tbody = document.getElementById("logsBody");
+    tbody.innerHTML = logs.map(l => `
+      <tr>
+        <td>${l.unit_label}</td>
+        <td>${l.skill_type}</td>
+        <td style="direction:ltr; text-align:left; max-width:260px;">${l.question_text}</td>
+        <td style="direction:ltr; text-align:left;"><b>${l.correct_answer}</b></td>
+        <td>
+          <button class="secondary" onclick="toggleMistake(${l.id})">
+            ${l.is_mistake ? "⚠️ خطأ" : "✓ محفوظ"}
+          </button>
+        </td>
+      </tr>
+    `).join("");
+  }
+
+  async function toggleMistake(id) {
+    await fetch(`/api/logs/${id}/toggle-mistake`, { method: "POST" });
+    loadLogs(false);
+  }
+
+  loadLogs(false);
+</script>
+</body>
+</html>
